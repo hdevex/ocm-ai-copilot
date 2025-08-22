@@ -1,0 +1,14 @@
+version: '3.8'
+
+services:
+  co-pilot-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "6001:8000"  # Map host port 6001 to container port 8000 (OCM AI Co-Pilot API)
+    volumes:
+      - ./src:/home/app/src # Mount the src directory for live code reloading
+    env_file:
+      - .env
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
