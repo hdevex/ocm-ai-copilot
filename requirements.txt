@@ -3,3 +3,8 @@ uvicorn[standard]
 httpx
 python-dotenv
 openpyxl
+chromadb-client
+# We also need a sentence-transformer for creating embeddings
+sentence-transformers
+# ONNX runtime for default ChromaDB embeddings
+onnxruntime

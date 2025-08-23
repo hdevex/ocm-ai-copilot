@@ -4,6 +4,7 @@ from typing import List, Dict
 from ..services.llm_service import llm_client
 from ..services.agent import CellMarkingAgent
 from ..services.marker import ExcelCellMarker
+from ..services.knowledge_service import knowledge_service
 from ..models import MarkFileRequest, MarkFileResponse, WorksheetMarkingResult
 import os
 from datetime import datetime
@@ -85,3 +86,18 @@ async def mark_excel_file(request: MarkFileRequest):
         marked_file_path=marked_file_path, # Return the actual path to the new file
         results=analysis_results
     )
+
+@router.post("/memory-test")
+async def test_memory():
+    """
+    Temporary endpoint to test the knowledge base service and vector database integration.
+    """
+    # Add a test memory
+    knowledge_service.add_correction_memory(
+        worksheet_name="Test Sheet",
+        ai_action="Marked G15 YELLOW",
+        human_correction="Removed marking, G15 is a sub-total"
+    )
+    # Retrieve memories related to the test sheet
+    memories = knowledge_service.retrieve_relevant_memories("Test Sheet")
+    return {"added_memory": "success", "retrieved_memories": memories}

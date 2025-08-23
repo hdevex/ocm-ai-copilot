@@ -25,8 +25,17 @@ COPY ./src/ /home/app/
 # Install dependencies from the pre-built wheels
 RUN pip install --no-cache /wheels/*
 
+# Create cache directories for transformers and sentence-transformers
+RUN mkdir -p /home/app/.cache/huggingface && \
+    mkdir -p /home/app/.cache/torch
+
 # Change ownership of the app directory to our new user
 RUN chown -R app:app /home/app
+
+# Set cache directory environment variables
+ENV TRANSFORMERS_CACHE=/home/app/.cache/huggingface
+ENV SENTENCE_TRANSFORMERS_HOME=/home/app/.cache/sentence_transformers
+ENV TORCH_HOME=/home/app/.cache/torch
 
 # Switch to the non-root user
 USER app
