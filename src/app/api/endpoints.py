@@ -101,3 +101,50 @@ async def test_memory():
     # Retrieve memories related to the test sheet
     memories = knowledge_service.retrieve_relevant_memories("Test Sheet")
     return {"added_memory": "success", "retrieved_memories": memories}
+
+@router.post("/store-correction")
+async def store_correction(request: dict):
+    """
+    Store a human correction for future AI learning.
+    This endpoint completes the learning loop by capturing human feedback.
+    
+    Expected request format:
+    {
+        "worksheet_name": "Sheet1", 
+        "ai_action": "Marked G15 YELLOW",
+        "human_correction": "Removed marking, G15 is a sub-total"
+    }
+    """
+    try:
+        worksheet_name = request.get("worksheet_name", "")
+        ai_action = request.get("ai_action", "")
+        human_correction = request.get("human_correction", "")
+        
+        if not all([worksheet_name, ai_action, human_correction]):
+            raise HTTPException(status_code=400, detail="Missing required fields: worksheet_name, ai_action, human_correction")
+        
+        agent.store_correction(worksheet_name, ai_action, human_correction)
+        
+        return {
+            "status": "success", 
+            "message": f"Correction stored for worksheet '{worksheet_name}'",
+            "stored_correction": {
+                "worksheet_name": worksheet_name,
+                "ai_action": ai_action,
+                "human_correction": human_correction
+            }
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to store correction: {e}")
+
+@router.get("/knowledge-health")
+async def knowledge_health_check():
+    """
+    Check the health of the knowledge base and vector database.
+    """
+    health_data = knowledge_service.health_check()
+    
+    if health_data.get("chromadb_connection") == "unhealthy":
+        raise HTTPException(status_code=503, detail=health_data)
+    
+    return health_data

@@ -1,6 +1,7 @@
 import openpyxl
 from .toolbelt import ExcelStructureExtractor
 from .llm_service import llm_client
+from .knowledge_service import knowledge_service
 from ..models import WorksheetMarkingResult
 import json
 import logging
@@ -16,13 +17,25 @@ class CellMarkingAgent:
     def __init__(self):
         self.extractor = ExcelStructureExtractor()
 
-    def _get_analysis_prompt(self, excel_structure: str, worksheet_name: str) -> str:
-        """Constructs the precise prompt for the LLM, including the critical marking rules."""
+    def _get_analysis_prompt(self, excel_structure: str, worksheet_name: str, past_corrections: list[str] = None) -> str:
+        """Constructs the precise prompt for the LLM, including the critical marking rules and past corrections."""
         # This prompt is the "brain" of our AI. It has been carefully engineered.
+        
+        # Include past corrections in the prompt if available
+        corrections_context = ""
+        if past_corrections:
+            corrections_text = "\n".join([f"- {correction}" for correction in past_corrections])
+            corrections_context = f"""
+**IMPORTANT - LEARN FROM PAST CORRECTIONS:**
+The following are corrections from previous analyses. Please consider these lessons:
+{corrections_text}
+
+"""
+        
         return f"""
 You are a precise financial data analyst. Your task is to analyze the provided Excel structure for a worksheet named '{worksheet_name}' and identify cells to be marked with specific colors for a rollforward process.
 
-**CRITICAL MARKING RULES:**
+{corrections_context}**CRITICAL MARKING RULES:**
 
 1.  **GREEN (92D050) - Reference Headers:**
     *   Identify cells that contain the exact text "Actual" or "Budget" and serve as column subheaders.
@@ -76,10 +89,19 @@ You are a precise financial data analyst. Your task is to analyze the provided E
             # Step 1: Extract structure using our tool
             structure_text = self.extractor.extract_structure_from_worksheet(worksheet)
             
-            # Step 2: Construct the prompt
-            prompt = self._get_analysis_prompt(structure_text, name)
+            # Step 2: Retrieve relevant past corrections from vector database
+            past_corrections = []
+            try:
+                past_corrections = knowledge_service.retrieve_relevant_memories(name, n_results=3)
+                if past_corrections:
+                    logger.info(f"Found {len(past_corrections)} relevant past corrections for worksheet '{name}'")
+            except Exception as e:
+                logger.warning(f"Could not retrieve past corrections for worksheet '{name}': {e}")
             
-            # Step 3: Call the LLM
+            # Step 3: Construct the prompt with past corrections
+            prompt = self._get_analysis_prompt(structure_text, name, past_corrections)
+            
+            # Step 4: Call the LLM
             llm_result = await llm_client.get_completion(prompt)
             
             if llm_result["status"] == "error":
@@ -89,7 +111,7 @@ You are a precise financial data analyst. Your task is to analyze the provided E
                 ))
                 continue
 
-            # Step 4: Parse the LLM's JSON response
+            # Step 5: Parse the LLM's JSON response
             try:
                 # The LLM might return the JSON inside a markdown block, so we need to robustly extract it.
                 json_response_str = llm_result["data"].split('```json\n')[-1].split('```')[0]
@@ -110,3 +132,14 @@ You are a precise financial data analyst. Your task is to analyze the provided E
                 ))
 
         return results
+
+    def store_correction(self, worksheet_name: str, ai_action: str, human_correction: str):
+        """
+        Store a human correction in the knowledge base for future learning.
+        This completes the learning loop by allowing the AI to learn from mistakes.
+        """
+        try:
+            knowledge_service.add_correction_memory(worksheet_name, ai_action, human_correction)
+            logger.info(f"Stored correction for worksheet '{worksheet_name}': {ai_action} -> {human_correction}")
+        except Exception as e:
+            logger.error(f"Failed to store correction for worksheet '{worksheet_name}': {e}")

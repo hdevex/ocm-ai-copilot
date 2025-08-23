@@ -1,10 +1,15 @@
 import chromadb
 from chromadb.utils import embedding_functions
 import uuid
+import time
+import logging
+
+logger = logging.getLogger(__name__)
 
 class KnowledgeBaseService:
     """
     Manages the AI's long-term memory using a ChromaDB vector store.
+    Implements Kim's "Learning Loop" for the OCM AI Co-Pilot.
     """
     def __init__(self, host="vector-db", port=8000):
         self.host = host
@@ -12,24 +17,43 @@ class KnowledgeBaseService:
         self.client = None
         self.embedding_function = None
         self.collection = None
+        self._max_retries = 3
+        self._retry_delay = 1  # seconds
     
     def _ensure_connected(self):
-        """Lazy initialization of ChromaDB client and collection."""
+        """Lazy initialization of ChromaDB client and collection with retry logic."""
         if self.client is None:
-            try:
-                # The client connects to the ChromaDB container using its service name.
-                self.client = chromadb.HttpClient(host=self.host, port=self.port)
-                
-                # For initial testing, use no embedding function - ChromaDB will use its default
-                self.embedding_function = None
-                
-                # Get or create a "collection" which is like a table in a traditional DB.
-                self.collection = self.client.get_or_create_collection(
-                    name="ocm_corrections"
-                )
-            except Exception as e:
-                print(f"Failed to initialize ChromaDB: {e}")
-                raise
+            for attempt in range(self._max_retries):
+                try:
+                    logger.info(f"Connecting to ChromaDB at {self.host}:{self.port} (attempt {attempt + 1}/{self._max_retries})")
+                    
+                    # The client connects to the ChromaDB container using its service name.
+                    self.client = chromadb.HttpClient(host=self.host, port=self.port)
+                    
+                    # For initial testing, use no embedding function - ChromaDB will use its default
+                    # In production, this would use sentence-transformers once models are downloaded
+                    self.embedding_function = None
+                    
+                    # Get or create a "collection" which is like a table in a traditional DB.
+                    self.collection = self.client.get_or_create_collection(
+                        name="ocm_corrections",
+                        metadata={
+                            "description": "AI correction memories for the OCM Co-Pilot Learning Loop",
+                            "created_by": "OCM_AI_Co-Pilot",
+                            "version": "1.0"
+                        }
+                    )
+                    
+                    logger.info("Successfully connected to ChromaDB and initialized collection")
+                    return
+                    
+                except Exception as e:
+                    logger.warning(f"ChromaDB connection attempt {attempt + 1} failed: {e}")
+                    if attempt < self._max_retries - 1:
+                        time.sleep(self._retry_delay)
+                    else:
+                        logger.error(f"Failed to connect to ChromaDB after {self._max_retries} attempts")
+                        raise RuntimeError(f"Could not establish ChromaDB connection: {e}")
 
     def add_correction_memory(self, worksheet_name: str, ai_action: str, human_correction: str):
         """
@@ -69,6 +93,44 @@ class KnowledgeBaseService:
         
         # Return the documents of the most similar memories.
         return results.get("documents", [[]])[0]
+    
+    def get_collection_stats(self) -> dict:
+        """
+        Get statistics about the knowledge base collection.
+        """
+        try:
+            self._ensure_connected()
+            if self.collection:
+                count = self.collection.count()
+                return {
+                    "total_memories": count,
+                    "collection_name": "ocm_corrections", 
+                    "status": "healthy"
+                }
+        except Exception as e:
+            logger.error(f"Failed to get collection stats: {e}")
+            return {"status": "error", "error": str(e)}
+        
+        return {"status": "not_initialized"}
+    
+    def health_check(self) -> dict:
+        """
+        Perform a health check of the ChromaDB connection.
+        """
+        try:
+            self._ensure_connected()
+            stats = self.get_collection_stats()
+            return {
+                "chromadb_connection": "healthy",
+                "collection_stats": stats,
+                "timestamp": time.time()
+            }
+        except Exception as e:
+            return {
+                "chromadb_connection": "unhealthy", 
+                "error": str(e),
+                "timestamp": time.time()
+            }
 
 # Create a singleton instance for our app to use.
 knowledge_service = KnowledgeBaseService()
