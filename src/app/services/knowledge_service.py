@@ -3,6 +3,7 @@ from chromadb.utils import embedding_functions
 import uuid
 import time
 import logging
+import hashlib
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +31,8 @@ class KnowledgeBaseService:
                     # The client connects to the ChromaDB container using its service name.
                     self.client = chromadb.HttpClient(host=self.host, port=self.port)
                     
-                    # For initial testing, use no embedding function - ChromaDB will use its default
-                    # In production, this would use sentence-transformers once models are downloaded
+                    # For now, we'll use pre-computed embeddings to avoid model download issues
+                    # This allows us to test the learning loop functionality immediately
                     self.embedding_function = None
                     
                     # Get or create a "collection" which is like a table in a traditional DB.
@@ -55,6 +56,30 @@ class KnowledgeBaseService:
                         logger.error(f"Failed to connect to ChromaDB after {self._max_retries} attempts")
                         raise RuntimeError(f"Could not establish ChromaDB connection: {e}")
 
+    def _simple_embedding(self, text: str) -> list[float]:
+        """
+        Create a simple embedding based on text content.
+        This is a fallback when sentence transformers aren't available.
+        """
+        # Simple hash-based embedding for basic similarity
+        text_lower = text.lower()
+        words = text_lower.split()
+        
+        # Create a fixed-size embedding (128 dimensions)
+        embedding = [0.0] * 128
+        for i, word in enumerate(words[:32]):  # Use first 32 words
+            word_hash = int(hashlib.md5(word.encode()).hexdigest()[:8], 16)
+            for j in range(4):  # Each word affects 4 dimensions
+                idx = (i * 4 + j) % 128
+                embedding[idx] = ((word_hash >> (j * 8)) & 0xFF) / 255.0
+        
+        # Normalize the embedding
+        magnitude = sum(x**2 for x in embedding) ** 0.5
+        if magnitude > 0:
+            embedding = [x / magnitude for x in embedding]
+        
+        return embedding
+
     def add_correction_memory(self, worksheet_name: str, ai_action: str, human_correction: str):
         """
         Creates and stores a "memory" of a human correction.
@@ -67,8 +92,12 @@ class KnowledgeBaseService:
         # The document we want to embed is the description of the AI's mistake.
         document_text = f"For worksheet '{worksheet_name}', the AI suggested: '{ai_action}'. The human corrected it to: '{human_correction}'."
         
+        # Generate a simple embedding for the document
+        embedding = self._simple_embedding(document_text)
+        
         self.collection.add(
             documents=[document_text],
+            embeddings=[embedding],
             metadatas=[{
                 "worksheet_name": worksheet_name,
                 "ai_action": ai_action,
@@ -86,8 +115,11 @@ class KnowledgeBaseService:
         # The query text is the context for which we want to find memories.
         query_text = f"Analyzing worksheet: {worksheet_name}"
         
+        # Generate embedding for the query
+        query_embedding = self._simple_embedding(query_text)
+        
         results = self.collection.query(
-            query_texts=[query_text],
+            query_embeddings=[query_embedding],
             n_results=n_results
         )
         

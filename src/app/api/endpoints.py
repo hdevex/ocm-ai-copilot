@@ -5,9 +5,12 @@ from ..services.llm_service import llm_client
 from ..services.agent import CellMarkingAgent
 from ..services.marker import ExcelCellMarker
 from ..services.knowledge_service import knowledge_service
-from ..models import MarkFileRequest, MarkFileResponse, WorksheetMarkingResult
+from ..models import MarkFileRequest, MarkFileResponse, WorksheetMarkingResult, CorrectionRequest
 import os
 from datetime import datetime
+import logging
+
+logger = logging.getLogger(__name__)
 
 # APIRouter allows us to organize our endpoints into modular components.
 router = APIRouter()
@@ -87,20 +90,6 @@ async def mark_excel_file(request: MarkFileRequest):
         results=analysis_results
     )
 
-@router.post("/memory-test")
-async def test_memory():
-    """
-    Temporary endpoint to test the knowledge base service and vector database integration.
-    """
-    # Add a test memory
-    knowledge_service.add_correction_memory(
-        worksheet_name="Test Sheet",
-        ai_action="Marked G15 YELLOW",
-        human_correction="Removed marking, G15 is a sub-total"
-    )
-    # Retrieve memories related to the test sheet
-    memories = knowledge_service.retrieve_relevant_memories("Test Sheet")
-    return {"added_memory": "success", "retrieved_memories": memories}
 
 @router.post("/store-correction")
 async def store_correction(request: dict):
@@ -136,6 +125,24 @@ async def store_correction(request: dict):
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to store correction: {e}")
+
+@router.post("/corrections", status_code=201, summary="Store a human correction")
+async def store_correction(request: CorrectionRequest):
+    """
+    Receives a correction from a human review and stores it in the AI's
+    long-term memory (vector database).
+    """
+    try:
+        knowledge_service.add_correction_memory(
+            worksheet_name=request.worksheet_name,
+            ai_action=request.ai_action,
+            human_correction=request.human_correction
+        )
+        return {"status": "success", "message": "Correction stored in AI memory."}
+    except Exception as e:
+        # Log the exception for debugging
+        logger.error(f"Failed to store correction: {e}")
+        raise HTTPException(status_code=500, detail="An error occurred while storing the correction.")
 
 @router.get("/knowledge-health")
 async def knowledge_health_check():

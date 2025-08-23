@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { markExcelFile, MarkingResult } from './apiClient';
+import { ReviewCard } from './ReviewCard';
 import './App.css'; // We'll keep the basic styling for now
 
 function App() {
@@ -30,7 +31,7 @@ function App() {
     <div className="App">
       <header className="App-header">
         <h1>OCM AI Co-Pilot</h1>
-        <p>Milestone 2: The Button and the Link</p>
+        <p>Milestone 4: The Review UI - "Closing the Loop"</p>
 
         <div className="card">
           <p>
@@ -49,16 +50,7 @@ function App() {
           </div>
         )}
 
-        {result && (
-          <div className="card success">
-            <h3>Processing Complete!</h3>
-            <p><strong>Source File:</strong> {result.source_file_path}</p>
-            <p><strong>Marked File Created at:</strong> <code>{result.marked_file_path}</code></p>
-            <p>
-              You can now find the marked file inside the <code>ocm_one_ai/data/marked_files/</code> directory on your host machine.
-            </p>
-          </div>
-        )}
+        {result && <ReviewCard result={result} />}
       </header>
     </div>
   );

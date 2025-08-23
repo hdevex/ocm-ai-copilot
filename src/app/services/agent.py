@@ -17,40 +17,38 @@ class CellMarkingAgent:
     def __init__(self):
         self.extractor = ExcelStructureExtractor()
 
-    def _get_analysis_prompt(self, excel_structure: str, worksheet_name: str, past_corrections: list[str] = None) -> str:
-        """Constructs the precise prompt for the LLM, including the critical marking rules and past corrections."""
-        # This prompt is the "brain" of our AI. It has been carefully engineered.
+    def _get_analysis_prompt(self, excel_structure: str, worksheet_name: str, memories: list[str]) -> str:
+        """Constructs the prompt, now including relevant past corrections (memories)."""
         
-        # Include past corrections in the prompt if available
-        corrections_context = ""
-        if past_corrections:
-            corrections_text = "\n".join([f"- {correction}" for correction in past_corrections])
-            corrections_context = f"""
-**IMPORTANT - LEARN FROM PAST CORRECTIONS:**
-The following are corrections from previous analyses. Please consider these lessons:
-{corrections_text}
-
+        memories_section = ""
+        if memories:
+            # Format the memories clearly for the LLM
+            formatted_memories = "\n".join([f"- {m}" for m in memories])
+            memories_section = f"""
+**CRITICAL CONTEXT FROM PAST CORRECTIONS (Your Memory):**
+Before you begin, review these notes from past human corrections on similar tasks. These are rules you must follow to avoid repeating mistakes:
+{formatted_memories}
 """
         
         return f"""
 You are a precise financial data analyst. Your task is to analyze the provided Excel structure for a worksheet named '{worksheet_name}' and identify cells to be marked with specific colors for a rollforward process.
-
-{corrections_context}**CRITICAL MARKING RULES:**
+{memories_section}
+**CRITICAL MARKING RULES:**
 
 1.  **GREEN (92D050) - Reference Headers:**
     *   Identify cells that contain the exact text "Actual" or "Budget" and serve as column subheaders.
     *   These are reference points ONLY. Mark them GREEN.
 
 2.  **YELLOW (FFC000) - Data Entry Cells:**
-    *   Identify the cells that are the intersection of a data row (e.g., a row with a division name like "Construction") and a data column (columns that have a GREEN "Actual" or "Budget" header above them).
-    *   These are cells where new monthly data will be entered. Mark them YELLOW.
+    *   Identify the cells that are the intersection of a data row and a data column (columns with a GREEN "Actual" or "Budget" header).
+    *   Mark them YELLOW.
 
 3.  **BLUE (00B0F0) - Date Headers:**
-    *   Identify header cells containing a period reference like "MARCH 2025" or similar date patterns that need to be updated for the next month. Mark them BLUE.
+    *   Identify header cells containing a period reference like "MARCH 2025". Mark them BLUE.
 
 4.  **IGNORE:**
     *   Completely ignore any columns with a "Variance" header. Do not mark any cells in these columns.
-    *   If you are uncertain about a cell, DO NOT mark it. Your output must be 100% accurate based on these rules.
+    *   If you are uncertain, DO NOT mark the cell.
 
 **Worksheet Structure Data:**
 {excel_structure}
@@ -58,9 +56,9 @@ You are a precise financial data analyst. Your task is to analyze the provided E
 **Your Output MUST be in this exact JSON format. Do not include any other text or explanations outside of the JSON block.**
 ```json
 {{
-  "green_cells": ["G8", "H8"],
-  "yellow_cells": ["G10", "G11", "H10", "H11"],
-  "blue_cells": ["G5"],
+  "green_cells": [],
+  "yellow_cells": [],
+  "blue_cells": [],
   "analysis_notes": "A brief, one-sentence summary of your analysis."
 }}
 ```
@@ -86,20 +84,16 @@ You are a precise financial data analyst. Your task is to analyze the provided E
             worksheet = workbook[name]
             logger.info(f"Analyzing worksheet: {name}...")
             
-            # Step 1: Extract structure using our tool
+            # Step 1: RETRIEVE relevant memories from the knowledge base
+            relevant_memories = knowledge_service.retrieve_relevant_memories(worksheet_name=name)
+            if relevant_memories:
+                logger.info(f"Found {len(relevant_memories)} relevant memories for worksheet '{name}'.")
+
+            # Step 2: Extract structure using our tool
             structure_text = self.extractor.extract_structure_from_worksheet(worksheet)
             
-            # Step 2: Retrieve relevant past corrections from vector database
-            past_corrections = []
-            try:
-                past_corrections = knowledge_service.retrieve_relevant_memories(name, n_results=3)
-                if past_corrections:
-                    logger.info(f"Found {len(past_corrections)} relevant past corrections for worksheet '{name}'")
-            except Exception as e:
-                logger.warning(f"Could not retrieve past corrections for worksheet '{name}': {e}")
-            
-            # Step 3: Construct the prompt with past corrections
-            prompt = self._get_analysis_prompt(structure_text, name, past_corrections)
+            # Step 3: Construct the prompt, now WITH memories
+            prompt = self._get_analysis_prompt(structure_text, name, relevant_memories)
             
             # Step 4: Call the LLM
             llm_result = await llm_client.get_completion(prompt)

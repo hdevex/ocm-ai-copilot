@@ -17,3 +17,8 @@ class MarkFileResponse(BaseModel):
     source_file_path: str
     marked_file_path: str
     results: List[WorksheetMarkingResult]
+
+class CorrectionRequest(BaseModel):
+    worksheet_name: str
+    ai_action: str
+    human_correction: str

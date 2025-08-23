@@ -15,6 +15,13 @@ export interface MarkingResult {
   // We can add more details from the full response if needed later
 }
 
+// Add this interface to define the structure of a correction
+export interface Correction {
+  worksheet_name: string;
+  ai_action: string;
+  human_correction: string;
+}
+
 /**
  * Calls the backend to start the AI cell marking process.
  * @param filePath The in-container path to the source Excel file.
@@ -29,6 +36,19 @@ export const markExcelFile = async (filePath: string): Promise<MarkingResult> =>
   } catch (error) {
     // Log the error and re-throw it for the component to handle
     console.error("Error calling mark-file API:", error);
+    throw error;
+  }
+};
+
+/**
+ * Sends a correction to the backend to be stored in the AI's memory.
+ * @param correction The correction object.
+ */
+export const submitCorrection = async (correction: Correction): Promise<void> => {
+  try {
+    await apiClient.post('/corrections', correction);
+  } catch (error) {
+    console.error("Error submitting correction:", error);
     throw error;
   }
 };
